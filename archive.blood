@@ -19,7 +19,7 @@ fn transform(r:u64,w:u64,i:u32,part:str,opt:Options,mut stats:Stats)->bool needs
  defer Api.delete(tree)
  if part == "word/document.xml" {
   let bodies = all(tree,"w:body")
-  if bodies.len() != 1 { return false }
+  if bodies.len() != 1 || tag(Api.parent(bodies[0])) != "w:document" { return false }
   document(bodies[0],opt,mut stats)
  } else { styles(tree) }
  Api.wrap(0)
