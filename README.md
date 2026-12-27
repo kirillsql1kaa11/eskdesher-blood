@@ -12,6 +12,15 @@
 
 Перенос [ЕСКДЕШЕРА на Rust](https://github.com/kirillsql1kaa11/eskdesher). Интерфейс, обработка документов и правила оформления реализованы на Blood. Для работы не нужны Word, .NET и подключение к интернету.
 
+## Интерфейс v0.1.0
+
+ЕСКДЕШЕР подхватывает тему Windows при запуске. Переключить тему вручную можно кнопкой в правом верхнем углу.
+
+<p align="center">
+  <a href="docs/images/dark.jpg"><img src="docs/images/dark.jpg" width="48%" alt="ЕСКДЕШЕР в тёмной теме" /></a>
+  <a href="docs/images/light.jpg"><img src="docs/images/light.jpg" width="48%" alt="ЕСКДЕШЕР в светлой теме" /></a>
+</p>
+
 ## Как пользоваться
 
 1. Запустите `Eskdesher.exe`. Перетащите в окно файл DOCX или нажмите **Ctrl+O**.
