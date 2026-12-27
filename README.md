@@ -1,6 +1,16 @@
-# ЕСКДЕШЕР · Blood
+<div align="center">
+  <img src="assets/icon.png" width="96" height="96" alt="Иконка ЕСКДЕШЕР" />
+  <h1>ЕСКДЕШЕР · Blood</h1>
+  <p>Офлайн-приложение на <a href="https://github.com/anomalyco/blood">Blood</a> для оформления документов Word (<code>.docx</code>) по правилам ЕСКД в Windows x64.</p>
+  <p>
+    <a href="https://github.com/kirillsql1kaa11/eskdesher-blood/releases/latest/download/Eskdesher.exe"><img src="https://img.shields.io/badge/Скачать-.exe_(1_МБ)-2563EB?style=for-the-badge" alt="Скачать EXE для Windows x64 (1 МБ)" /></a>
+    <a href="https://github.com/kirillsql1kaa11/eskdesher-blood/releases/latest"><img src="https://img.shields.io/badge/Версия-v0.1.0-0F172A?style=for-the-badge" alt="Версия 0.1.0" /></a>
+    <img src="https://img.shields.io/badge/Офлайн-100%25_локально-059669?style=for-the-badge" alt="100% локально" />
+    <img src="https://img.shields.io/badge/Лицензия-MIT-64748B?style=for-the-badge" alt="Лицензия MIT" />
+  </p>
+</div>
 
-Офлайн-приложение для Windows, написанное на [Blood](https://github.com/anomalyco/blood). Перенос [ЕСКДЕШЕРА на Rust](https://github.com/kirillsql1kaa11/eskdesher). Интерфейс, обработка документов и правила оформления реализованы на Blood. Для работы не нужны Word, .NET и подключение к интернету.
+Перенос [ЕСКДЕШЕРА на Rust](https://github.com/kirillsql1kaa11/eskdesher). Интерфейс, обработка документов и правила оформления реализованы на Blood. Для работы не нужны Word, .NET и подключение к интернету.
 
 ## Как пользоваться
 
