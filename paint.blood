@@ -1,0 +1,95 @@
+namespace esk
+
+fn prop(h:u64,k:str)->u64 needs { Api } { Api.getProp(h,wide(k)) }
+fn put(h:u64,k:str,v:u64) needs { Api } {
+ if v == 0 { let gone = Api.removeProp(h,wide(k)) }
+ else { let ok = Api.setProp(h,wide(k),v) }
+}
+fn toggle(h:u64,k:str) needs { Api } { put(h,k,1-prop(h,k)) }
+fn title(h:u64,id:i32,s:str) needs { Api } {
+ let ctl = Api.item(h,id)
+ let ok = Api.setTitle(ctl,wide(s))
+ let repaint = Api.redraw(ctl,0,1)
+}
+fn read(h:u64,id:i32)->str needs { Api } {
+ let buf = Vec.filled<u16>(32768,0)
+ let n = Api.readTitle(Api.item(h,id),mut buf,32768)
+ utf(buf)
+}
+fn enable(h:u64,id:i32,on:bool) needs { Api } {
+ let ctl = Api.item(h,id)
+ let ok = Api.enable(ctl,if on { 1 } else { 0 })
+ let repaint = Api.redraw(ctl,0,1)
+}
+fn theme(h:u64) needs { Api } {
+ let dark = prop(h,"dark")
+ let value = Vec.filled<u64>(1,dark)
+ let ok = Api.dwm(h,20,mut value,4)
+ title(h,11,if dark == 1 { "Светлая тема" } else { "Тёмная тема" })
+ let repaint = Api.redraw(h,0,1)
+ for id in [10i32,11,12,13,14,15,20,21,22,23,30,31,32,33,34] { let x = Api.redraw(Api.item(h,id),0,1) }
+}
+fn palette(h:u64,dc:u64,ctl:u64)->u64 needs { Api } {
+ let dark = prop(h,"dark") == 1
+ let bg:u32 = if dark { 0x211916 } else { 0xfbf8f6 }
+ let fg:u32 = if dark { 0xfaf7f4 } else { 0x362319 }
+ if ctl == Api.item(h,14) { fg = if dark { 0xffbb79 } else { 0xc65319 } }
+ if ctl == Api.item(h,33) || ctl == Api.item(h,12) || ctl == Api.item(h,15) { fg = if dark { 0xcbbaa9 } else { 0x735d4d } }
+ let a = Api.textColor(dc,fg)
+ let b = Api.background(dc,bg)
+ let c = Api.brushColor(dc,bg)
+ Api.brush(18)
+}
+
+fn paint(h:u64,ptr:u64)->u64 needs { Api } {
+ let info = Vec.filled<u64>(8,0)
+ let copied = Api.pointers(mut info,ptr,64)
+ let ctl = info[3]
+ let dc = info[4]
+ let rect = Vec.filled<u64>(2,0)
+ rect[0] = info[5]
+ rect[1] = info[6]
+ let id = (info[0] >> 32).to_i32()
+ let state = info[2]
+ let dark = prop(h,"dark") == 1
+ let bg:u32 = if dark { 0x342923 } else { 0xffffff }
+ let fg:u32 = if dark { 0xf8f4ef } else { 0x382619 }
+ let label = read(h,id)
+ let flags:u32 = 0x8825
+ if id >= 20 && id <= 23 {
+  let on = prop(h,"rule$id") == 1
+  label = if on { "    ✓     $label" } else { "    ○     $label" }
+  flags = 0x8824
+  if on { fg = if dark { 0xffcd94 } else { 0xb14b12 } }
+ }
+ if id == 31 || id == 13 {
+  if id == 31 { bg = 0xda5925; fg = 0xffffff }
+  else { bg = if dark { 0x503626 } else { 0xffeddb } }
+ }
+ if (state & 4) != 0 { fg = 0x998e85; bg = if dark { 0x302722 } else { 0xe9e6e3 } }
+ if (state & 1) != 0 { bg = 0x994320; fg = 0xffffff }
+ let c = Api.brushColor(dc,bg)
+ let d = Api.fill(dc,mut rect,Api.brush(18))
+ let a = Api.textColor(dc,fg)
+ let b = Api.transparent(dc,1)
+ let drawn = Api.draw(dc,wide(label),-1,mut rect,flags)
+ if (state & 16) != 0 { let focus = Api.focus(dc,mut rect) }
+ 1
+}
+
+fn initialize(h:u64) needs { Api } {
+ let icon = Api.icon(Api.module(0),1)
+ let i = Api.send(h,128,1,icon)
+ let small = Api.send(h,128,0,icon)
+ let font = Api.font(-26,0,0,0,750,0,0,0,1,0,0,5,0,wide("Segoe UI"))
+ put(h,"font",font)
+ let a = Api.send(Api.item(h,10),48,font,1)
+ let light = Vec.filled<u64>(1,1)
+ let size = Vec.filled<u64>(1,4)
+ let key = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+ let reg = Api.registry(0xffffffff80000001,wide(key),wide("AppsUseLightTheme"),16,0,mut light,mut size)
+ if reg == 0 && light[0] == 0 { put(h,"dark",1) }
+ for id in [20i32,21,22,23] { put(h,"rule$id",1) }
+ theme(h)
+ Api.drop(h,1)
+}

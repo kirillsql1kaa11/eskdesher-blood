@@ -18,7 +18,7 @@ if (!(Test-Path out/libs.a)) {
  try {
  clang -O2 -c -I../deps/mxml/vcnet (Get-ChildItem ../deps/mxml/mxml-*.c,../deps/miniz/miniz*.c).FullName
  Confirm-Step
- llvm-ar rcs libs.a (Get-ChildItem *.o).FullName
+ llvm-ar rcs libs.a (Get-ChildItem mxml-*.o,miniz*.o).FullName
  Confirm-Step
  } finally {Pop-Location}
 }
@@ -26,5 +26,7 @@ blood check
 Confirm-Step
 blood build --emit ir -o out/ir.ll
 Confirm-Step
-clang -Wno-override-module (Get-ChildItem out/ir.ll/*.ll).FullName out/libs.a -o out/Eskdesher.exe -lsynchronization -lbcrypt -lws2_32 -lcomdlg32 -lshell32 -lgdi32 -ladvapi32 '-Wl,--export-all-symbols'
+windres -c 65001 window.rc -o out/window.o
+Confirm-Step
+clang -Wno-override-module out/window.o -mwindows (Get-ChildItem out/ir.ll/*.ll).FullName out/libs.a -ldwmapi -o out/Eskdesher.exe -lsynchronization -lbcrypt -lws2_32 -lcomdlg32 -lshell32 -lgdi32 -ladvapi32 '-Wl,--export-all-symbols'
 Confirm-Step

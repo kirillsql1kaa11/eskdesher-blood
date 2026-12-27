@@ -1,0 +1,189 @@
+namespace esk
+
+fn choose(h:u64,saving:bool)->str needs { Api } {
+ let buf = Api.alloc(32768,2)
+ let filter = Api.alloc(128,2)
+ let ext = Api.alloc(8,2)
+ if buf == 0 || filter == 0 || ext == 0 { return "" }
+ defer Api.free(buf)
+ defer Api.free(filter)
+ defer Api.free(ext)
+ let a = Api.copyWide(filter,wide("Word (*.docx)"))
+ let b = Api.copyWide(filter+28,wide("*.docx"))
+ let c = Api.copyWide(ext,wide("docx"))
+ let spec = Vec.filled<u64>(19,0)
+ spec[0] = 152
+ spec[1] = h
+ spec[3] = filter
+ spec[6] = buf
+ spec[7] = 32768
+ spec[12] = 0x18180c
+ spec[13] = ext
+ if saving {
+  let path = read(h,40).replace("/","\\")
+  if path.len() < 5 { return "" }
+  let base = path[0..path.len()-5]
+  let n = Api.assign(buf,wide("${base}_ЕСКД.docx"),32768)
+  spec[12] = 0x18080c
+  if Api.saveFile(mut spec) == 0 {
+   let code = Api.dialogError()
+   if code != 0 { title(h,30,"Ошибка диалога сохранения Windows ($code).") }
+   return ""
+  }
+ } else if Api.openFile(mut spec) == 0 { return "" }
+ fromWide(buf)
+}
+
+fn clear(h:u64) needs { Api } {
+ let data = prop(h,"result")
+ if data != 0 { Api.free(data); put(h,"result",0) }
+ put(h,"size",0)
+ enable(h,34,false)
+ title(h,41,"")
+ title(h,31,"Привести к ЕСКД")
+}
+
+fn selectFile(h:u64,path:str) needs { Api } {
+ clear(h)
+ let valid = lower(path).ends_with(".docx")
+ title(h,40,if valid { path.clone() } else { "" })
+ enable(h,31,valid)
+ if valid {
+  let parts = path.replace("\\","/").split("/")
+  title(h,13,parts[parts.len()-1])
+  title(h,30,"Файл выбран. Нажмите Enter для обработки.")
+ } else {
+  title(h,13,"Выбрать или перетащить DOCX")
+  title(h,30,if path == "" { "Выберите файл Word. Оригинал останется без изменений." } else { "Поддерживаются только файлы .docx" })
+ }
+}
+
+fn lock(h:u64,busy:bool) needs { Api } {
+ put(h,"busy",if busy { 1 } else { 0 })
+ for id in [13i32,20,21,22,23,31,32] { enable(h,id,!busy) }
+}
+
+fn process(h:u64) needs { Api } {
+ let start = Api.clock()
+ let opt = Options { margins:prop(h,"rule20") == 1,figures:prop(h,"rule21") == 1,tables:prop(h,"rule22") == 1,headings:prop(h,"rule23") == 1 }
+ let result = convert(read(h,40),opt)
+ if result.data == 0 { title(h,30,"Не удалось обработать DOCX. Проверьте формат и доступ к файлу.") }
+ else {
+  put(h,"result",result.data)
+  put(h,"size",result.size)
+  let s = result.stats
+  let ms = Api.clock()-start
+  title(h,30,"Готово за $ms мс    ·    Абзацы ${s.paragraphs}    ·    Заголовки ${s.headings}\nРисунки ${s.figures}    ·    Таблицы ${s.tables}    ·    Новые подписи ${s.inserted}")
+ }
+ let done = Api.post(h,32769,0,0)
+}
+
+@export("worker")
+pub fn worker(h:u64)->u32 {
+ if h != 0 { provide { Api } { process(h) } }
+ 0
+}
+
+fn action(h:u64,id:i32) needs { Api } {
+ if prop(h,"busy") == 1 { return }
+ if id == 11 { toggle(h,"dark"); theme(h) }
+ if id == 13 {
+  let file = choose(h,false)
+  if file != "" { selectFile(h,file) }
+ }
+ if id == 34 && read(h,41) != "" {
+  let opened = Api.folder(h,wide("explore"),wide(read(h,41)),0,0,1)
+ }
+ if id == 32 { selectFile(h,"") }
+ if id >= 20 && id <= 23 {
+  toggle(h,"rule$id")
+  let redraw = Api.redraw(Api.item(h,id),0,1)
+  if prop(h,"result") != 0 { clear(h); title(h,30,"Правила изменились. Обработайте документ ещё раз.") }
+ }
+ if id == 31 && read(h,40) != "" {
+  let data = prop(h,"result")
+  if data == 0 {
+   lock(h,true)
+   title(h,30,"Обработка документа…")
+   let thread = Api.thread(0,0,symbol("worker"),h,0,0)
+   if thread == 0 { process(h) }
+   else { let closed = Api.closeHandle(thread) }
+  } else {
+   let path = choose(h,true)
+   if path != "" {
+    if save(path,data,prop(h,"size")) { let parts = path.split("\\")
+     let dir = path[0..path.len()-parts[parts.len()-1].len()]
+     title(h,41,dir)
+     enable(h,34,true)
+     title(h,31,"Сохранить ещё"); let ok = Api.box(h,wide("Документ сохранён.\n$path"),wide("ЕСКДЕШЕР"),64) }
+    else { let msg = Api.box(h,wide("Выберите новое имя файла и проверьте права на запись."),wide("Не удалось сохранить"),48) }
+   }
+  }
+ }
+}
+
+fn handle(h:u64,msg:u32,w:u64,l:u64)->u64 needs { Api } {
+ if msg == 272 { initialize(h); return 1 }
+ if msg == 310 || msg == 312 { return palette(h,w,l) }
+ if msg == 43 { return paint(h,l) }
+ if msg == 273 {
+  let id = (w & 65535).to_i32()
+  if id == 2 { let close = Api.post(h,16,0,0) }
+  else if w < 65536 { action(h,id) }
+  return 1
+ }
+ if msg == 563 {
+  let path = Vec.filled<u16>(32768,0)
+  let n = Api.file(w,0,mut path,32768)
+  Api.finishDrop(w)
+  if prop(h,"busy") == 0 { selectFile(h,utf(path)) }
+  return 1
+ }
+ if msg == 32769 {
+  lock(h,false)
+  if prop(h,"result") != 0 { title(h,31,"Сохранить файл") }
+  return 1
+ }
+ if msg == 16 {
+  if prop(h,"busy") == 0 {
+   clear(h)
+   let font = prop(h,"font")
+   let destroyed = Api.destroy(h)
+   let removed = Api.remove(font)
+   Api.quit(0)
+  }
+  return 1
+ }
+ 0
+}
+
+@export("windowProc")
+pub fn windowProc(h:u64,msg:u32,w:u64,l:u64)->u64 {
+ provide { Api } { handle(h,msg,w,l) }
+}
+
+fn window(path:str)->u8 needs { Api } {
+ let dpi = Api.dpi()
+ if symbol("windowProc") == 0 || symbol("worker") == 0 {
+  return 4
+ }
+ let h = Api.dialog(Api.module(0),100,0,symbol("windowProc"),0)
+ if h == 0 { return 5 }
+ if path != "" { selectFile(h,path) }
+ let shown = Api.show(h,5)
+ let msg = Vec.filled<u64>(6,0)
+ while Api.message(mut msg,0,0,0) != 0 {
+  if (msg[1] & 4294967295) == 256 {
+   let key = msg[2]
+   let ctrl = (Api.key(17) & 32768) != 0
+   if ctrl && key == 79 { action(h,13); continue }
+   if ctrl && key == 83 && prop(h,"result") != 0 { action(h,31); continue }
+   if key == 13 && prop(h,"result") == 0 { action(h,31); continue }
+  }
+  if Api.isDialog(h,mut msg) == 0 {
+   let t = Api.translate(mut msg)
+   let d = Api.dispatch(mut msg)
+  }
+ }
+ 0
+}
