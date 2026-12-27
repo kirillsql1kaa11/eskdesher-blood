@@ -1,0 +1,6 @@
+Package {
+ name: "esk"
+ version: "0.1.0"
+ entry: "esk.main"
+ ffi: Ffi { symbols: ["*"] }
+}

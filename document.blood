@@ -1,0 +1,228 @@
+namespace esk
+
+struct Options { margins:bool, figures:bool, tables:bool, headings:bool }
+struct Stats { paragraphs:u64, figures:u64, tables:u64, headings:u64, inserted:u64 }
+
+fn plain(p:u64)->str needs { Api } {
+ let s = ""
+ for t in all(p,"w:t") { s.push(string(Api.text(t))) }
+ s.trim()
+}
+
+fn style(p:u64)->str needs { Api } { lower(attr(find(find(p,"w:pPr"),"w:pStyle"),"val")) }
+
+fn image(p:u64)->bool needs { Api } {
+ for k in ["w:drawing","w:pict","w:object"] {
+  if tag(p) == k || !all(p,k).is_empty() { return true }
+ }
+ false
+}
+
+fn digit(c:u8)->bool { c >= 48 && c <= 57 }
+
+fn heading(text:str,id:str)->i32 needs { Api } {
+ if text.is_empty() || text.ends_with(":") || text.ends_with(",") || text.ends_with(";") { return 0 }
+ let s = lower(text)
+ if s.ends_with(".") && !s.ends_with("..") { s = s[0..s.len()-1].trim() }
+ for name in ["введение","заключение","содержание","оглавление","аннотация","реферат","определения","обозначения и сокращения","термины и определения","список литературы","список использованных источников","список использованной литературы","список источников","библиографический список","выводы"] {
+  if s == name { return 2 }
+ }
+ if s.starts_with("приложение ") && wide(text).len() <= 161 { return 2 }
+ if id.starts_with("heading") || id.starts_with("заголовок") || id == "title" { return 1 }
+ if !digit(text.byte(0)) { return 0 }
+ let i:u64 = 0
+ let dots:u64 = 0
+ while i < text.len() {
+  let c = text.byte(i)
+  if c == 46 {
+   dots += 1
+   if dots > 3 || text.byte(i-1) == 46 { return 0 }
+  } else if !digit(c) { break }
+  i += 1
+ }
+ let rest = text[i..text.len()].trim()
+ if rest.len()+i == text.len() || rest.len() < 2 || rest.contains(". ") { return 0 }
+ let a = wide(rest)
+ if a[1] == 0 { return 0 }
+ let b = wide(lower(rest))
+ if a[0] != b[0] { return 1 }
+ 0
+}
+
+fn label(p:u64,table:bool)->str needs { Api } {
+ if tag(p) != "w:p" || image(p) { return "#" }
+ let s = plain(p)
+ if s == "" { return "#" }
+ let l = lower(s)
+ let prefixes = if table { ["таблица","табл.","табл","table","tab.","tab"] } else { ["рисунок","рис.","рис","figure","fig.","fig"] }
+ for prefix in prefixes {
+  if l.starts_with(prefix) {
+   let rest = s[prefix.len()..s.len()].trim()
+   if rest.is_empty() || !digit(rest.byte(0)) { continue }
+   let i:u64 = 0
+   while i < rest.len() && (digit(rest.byte(i)) || rest.byte(i) == 46) { i += 1 }
+   let body = rest[i..rest.len()].trim()
+   for sep in ["-","–","—","−",":","."] {
+    if body.starts_with(sep) { return body[sep.len()..body.len()].trim() }
+   }
+   return body
+  }
+ }
+ let id = style(p)
+ if id.contains("caption") || id.contains("подпис") || id.contains("названиеобъекта") {
+  if !table && (l.starts_with("табл") || l.starts_with("table")) { return "#" }
+  return s
+ }
+ "#"
+}
+
+fn writeText(p:u64,s:str) needs { Api } {
+ let nodes = all(p,"w:t")
+ if nodes.is_empty() {
+  let t = Api.element(Api.element(p,z("w:r")),z("w:t"))
+  let x = Api.newText(t,z(s))
+ } else {
+  let first = true
+  for t in nodes {
+   let value = if first { s.clone() } else { "" }
+   if Api.first(t) == 0 { let x = Api.newText(t,z(value)) }
+   else { let x = Api.setText(t,z(value)) }
+   first = false
+  }
+ }
+}
+
+fn caption(p:u64,table:bool,index:u64,body:str,mut stats:Stats) needs { Api } {
+ let prefix = if table { "Таблица" } else { "Рисунок" }
+ let title = body.clone()
+ if title == "" {
+  stats.inserted += 1
+  title = if table { "Название таблицы" } else { "Подпись рисунка" }
+ }
+ writeText(p,"$prefix $index - $title")
+ format(p,if table { "left" } else { "center" },false,false,table)
+}
+
+fn insert(p:u64,after:i32)->u64 needs { Api } {
+ let e = Api.element(0,z("w:p"))
+ Api.place(Api.parent(p),after,p,e)
+ e
+}
+
+fn blank(p:u64)->bool needs { Api } {
+ tag(p) == "w:p" && plain(p) == "" && !image(p) && find(find(p,"w:pPr"),"w:sectPr") == 0 && all(p,"w:br").is_empty() && all(p,"w:bookmarkStart").is_empty() && all(p,"w:fldChar").is_empty()
+}
+
+fn adjacent(p:u64,forward:bool)->u64 needs { Api } {
+ let a = if forward { Api.next(p) } else { Api.prev(p) }
+ while a != 0 && tag(a) == "" { a = if forward { Api.next(a) } else { Api.prev(a) } }
+ a
+}
+
+fn borderless(tbl:u64)->bool needs { Api } {
+ let b = find(find(tbl,"w:tblPr"),"w:tblBorders")
+ for side in ["top","left","bottom","right"] {
+  let value = attr(find(b,"w:$side"),"val")
+  if value != "none" && value != "nil" { return false }
+ }
+ true
+}
+
+fn splitMixed(body:u64) needs { Api } {
+ let p = Api.first(body)
+ while p != 0 {
+  let next = Api.next(p)
+  if tag(p) == "w:p" && image(p) && plain(p) != "" {
+   let part:u64 = 0
+   let last:u64 = 0
+   let c = Api.first(p)
+   while c != 0 {
+    let following = Api.next(c)
+    if tag(c) != "w:pPr" && tag(c) != "" {
+     let pic = image(c)
+     if part == 0 || pic { part = insert(p,0) }
+     Api.place(part,1,0,c)
+     last = part
+     if pic { part = 0 }
+    }
+    c = following
+   }
+   if last != 0 {
+    let pr = find(p,"w:pPr")
+    if pr != 0 { Api.place(last,0,0,pr) }
+    Api.delete(p)
+   }
+  }
+  p = next
+ }
+}
+
+fn document(body:u64,opt:Options,mut stats:Stats) needs { Api } {
+ sections(body,opt.margins)
+ if opt.figures { splitMixed(body) }
+ let p = Api.first(body)
+ let figures:u64 = 0
+ let tables:u64 = 0
+ while p != 0 {
+  let next = Api.next(p)
+  if tag(p) == "w:tbl" {
+   stats.tables += 1
+   if opt.tables {
+    let prev = adjacent(p,false)
+    while blank(prev) { prev = adjacent(prev,false) }
+    let text = label(prev,true)
+    if text != "#" || !borderless(p) {
+     tables += 1
+     if text == "#" { caption(insert(p,0),true,tables,"",mut stats) }
+     else {
+      while blank(adjacent(p,false)) { Api.delete(adjacent(p,false)) }
+      caption(prev,true,tables,text,mut stats)
+     }
+    }
+   }
+   for cell in all(p,"w:p") { format(cell,"",false,false,false) }
+  } else if tag(p) == "w:p" {
+   stats.paragraphs += 1
+   if opt.figures && image(p) {
+    stats.figures += 1
+    figures += 1
+    format(p,"center",false,false,false)
+    let candidate = adjacent(p,true)
+    while blank(candidate) { candidate = adjacent(candidate,true) }
+    let text = label(candidate,false)
+    let cap = candidate
+    if text == "#" { cap = insert(p,1); text = "" }
+    else { while blank(adjacent(p,true)) { Api.delete(adjacent(p,true)) } }
+    format(insert(p,1),"",false,false,false)
+    caption(cap,false,figures,text,mut stats)
+    let space = adjacent(cap,true)
+    if !blank(space) { space = insert(cap,1) }
+    format(space,"",false,false,false)
+    next = Api.next(space)
+   } else {
+    let text = plain(p)
+    let title = if opt.figures { label(p,false) } else { "#" }
+    let h = if opt.headings { heading(text,style(p)) } else { 0 }
+    if title != "#" {
+     figures += 1
+     caption(p,false,figures,title,mut stats)
+    } else if h != 0 {
+     stats.headings += 1
+     if text.ends_with(".") && !text.ends_with("..") {
+      let last:u64 = 0
+      for t in all(p,"w:t") { if string(Api.text(t)).trim() != "" { last = t } }
+      if last != 0 {
+       let value = string(Api.text(last))
+       let i = value.len()
+       while i > 0 && value.byte(i-1) != 46 { i -= 1 }
+       if i > 0 { let x = Api.setText(last,z(value[0..i-1])) }
+      }
+     }
+     format(p,if h == 2 { "center" } else { "left" },h == 1,true,true)
+    } else if text == "" { format(p,"",false,false,false) }
+    else { format(p,"both",true,false,false) }
+   }
+  }
+  p = next
+ }
+}

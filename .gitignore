@@ -1,0 +1,8 @@
+deps/
+out/
+*.exe
+*.obj
+*.o
+*.ll/
+*.docx
+.blood/
