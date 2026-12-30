@@ -3,8 +3,8 @@
   <h1>ЕСКДЕШЕР · Blood</h1>
   <p>Офлайн-приложение на <a href="https://github.com/anomalyco/blood">Blood</a> для оформления документов Word (<code>.docx</code>) по правилам ЕСКД в Windows x64.</p>
   <p>
-    <a href="https://github.com/kirillsql1kaa11/eskdesher-blood/releases/latest/download/Eskdesher.exe"><img src="https://img.shields.io/badge/Скачать-.exe_(1_МБ)-2563EB?style=for-the-badge" alt="Скачать EXE для Windows x64 (1 МБ)" /></a>
-    <a href="https://github.com/kirillsql1kaa11/eskdesher-blood/releases/latest"><img src="https://img.shields.io/badge/Версия-v0.1.0-0F172A?style=for-the-badge" alt="Версия 0.1.0" /></a>
+    <a href="https://github.com/kirillsql1kaa11/eskdesher-blood/releases/latest/download/Eskdesher.exe"><img src="https://img.shields.io/badge/Скачать-.exe_(4.77_МБ)-2563EB?style=for-the-badge" alt="Скачать EXE для Windows x64 (4,77 МБ)" /></a>
+    <a href="https://github.com/kirillsql1kaa11/eskdesher-blood/releases/latest"><img src="https://img.shields.io/badge/Версия-v0.2.0-0F172A?style=for-the-badge" alt="Версия 0.2.0" /></a>
     <img src="https://img.shields.io/badge/Офлайн-100%25_локально-059669?style=for-the-badge" alt="100% локально" />
     <img src="https://img.shields.io/badge/Лицензия-MIT-64748B?style=for-the-badge" alt="Лицензия MIT" />
   </p>
@@ -12,9 +12,9 @@
 
 Перенос [ЕСКДЕШЕРА на Rust](https://github.com/kirillsql1kaa11/eskdesher). Интерфейс, обработка документов и правила оформления реализованы на Blood. Для работы не нужны Word, .NET и подключение к интернету.
 
-## Интерфейс v0.2.0 в ветке `main`
+## Интерфейс v0.2.0
 
-Кнопка «Скачать» ведёт на последний опубликованный релиз. Чтобы попробовать интерфейс на [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/ui) с плавной сменой темы и анимацией переключателей, [соберите текущую версию](#сборка).
+Скачайте и запустите `Eskdesher.exe` без установки. Интерфейс на [Blood UI](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/ui) поддерживает плавную смену темы и анимацию переключателей.
 
 ЕСКДЕШЕР подхватывает тему Windows при запуске. Переключить тему вручную можно кнопкой в правом верхнем углу.
 
