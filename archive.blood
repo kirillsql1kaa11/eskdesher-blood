@@ -57,9 +57,11 @@ fn save(path:str,data:u64,size:u64)->bool needs { Api } {
 }
 
 fn cli(input:str,output:str)->u8 needs { Api } {
- let result = convert(input,Options { margins:true,figures:true,tables:true,headings:true })
- if result.data == 0 { return 2 }
- defer Api.free(result.data)
- if !save(output,result.data,result.size) { return 3 }
+ let state = State { h:0,dark:false,path:input.clone() }
+ startJob(mut state)
+ poll(mut state,4294967295)
+ if state.data == 0 { return 2 }
+ defer Api.free(state.data)
+ if !save(output,state.data,state.size) { return 3 }
  0
 }

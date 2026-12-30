@@ -1,25 +1,17 @@
 namespace esk
 
 extern service Api {
+ fn findWindow(parent:u64,after:u64,@ptr cls:[u16],title:u64)->u64 = "FindWindowExW"
+ fn owner(h:u64,p:u64)->u32 = "GetWindowThreadProcessId"
+ fn tid()->u32 = "GetCurrentThreadId"
+ fn subclass(h:u64,callback:u64,id:u64,data:u64)->i32 = "SetWindowSubclass"
+ fn forward(h:u64,msg:u32,w:u64,l:u64)->u64 = "DefSubclassProc"
+ fn wait(thread:u64,timeout:u32)->u32 = "WaitForSingleObject"
+ fn store(dst:u64,@ptr src:[u64],n:u64)->u64 = "memcpy"
  fn folder(h:u64,@ptr verb:[u16],@ptr path:[u16],params:u64,dir:u64,show:i32)->u64 = "ShellExecuteW"
- fn dialog(x0:u64,x1:u64,x2:u64,x3:u64,x4:u64)->u64 = "CreateDialogParamW"
- fn show(x0:u64,x1:i32)->u64 = "ShowWindow"
- fn destroy(x0:u64)->u64 = "DestroyWindow"
- fn message(@ptr mut x0:[u64],x1:u64,x2:i32,x3:i32)->u64 = "GetMessageW"
- fn translate(@ptr mut x0:[u64])->u64 = "TranslateMessage"
- fn dispatch(@ptr mut x0:[u64])->u64 = "DispatchMessageW"
- fn isDialog(x0:u64,@ptr mut x1:[u64])->u64 = "IsDialogMessageW"
- fn key(x0:i32)->u64 = "GetKeyState"
  fn send(x0:u64,x1:u32,x2:u64,x3:u64)->u64 = "SendMessageW"
  fn post(x0:u64,x1:u32,x2:u64,x3:u64)->u64 = "PostMessageW"
- fn item(x0:u64,x1:i32)->u64 = "GetDlgItem"
- fn enable(x0:u64,x1:i32)->u64 = "EnableWindow"
- fn enabled(x0:u64)->u64 = "IsWindowEnabled"
- fn setTitle(x0:u64,@ptr x1:[u16])->u64 = "SetWindowTextW"
- fn readTitle(x0:u64,@ptr mut x1:[u16],x2:i32)->u64 = "GetWindowTextW"
- fn redraw(x0:u64,x1:u64,x2:i32)->u64 = "InvalidateRect"
  fn setProp(x0:u64,@ptr x1:[u16],x2:u64)->u64 = "SetPropW"
- fn getProp(x0:u64,@ptr x1:[u16])->u64 = "GetPropW"
  fn removeProp(x0:u64,@ptr x1:[u16])->u64 = "RemovePropW"
  fn openFile(@ptr mut x0:[u64])->u64 = "GetOpenFileNameW"
  fn dialogError()->u32 = "CommDlgExtendedError"
@@ -30,25 +22,11 @@ extern service Api {
  fn drop(x0:u64,x1:i32) = "DragAcceptFiles"
  fn file(x0:u64,x1:u32,@ptr mut x2:[u16],x3:u32)->u64 = "DragQueryFileW"
  fn finishDrop(x0:u64) = "DragFinish"
- fn clock()->u64 = "GetTickCount64"
  fn thread(x0:u64,x1:u64,x2:u64,x3:u64,x4:u32,x5:u64)->u64 = "CreateThread"
  fn closeHandle(x0:u64)->u64 = "CloseHandle"
- fn font(x0:i32,x1:i32,x2:i32,x3:i32,x4:u32,x5:u32,x6:u32,x7:u32,x8:u32,x9:u32,x10:u32,x11:u32,x12:u32,@ptr x13:[u16])->u64 = "CreateFontW"
- fn remove(x0:u64)->u64 = "DeleteObject"
- fn textColor(x0:u64,x1:u32)->u64 = "SetTextColor"
- fn background(x0:u64,x1:u32)->u64 = "SetBkColor"
- fn transparent(x0:u64,x1:i32)->u64 = "SetBkMode"
- fn brush(x0:i32)->u64 = "GetStockObject"
- fn brushColor(x0:u64,x1:u32)->u64 = "SetDCBrushColor"
- fn fill(x0:u64,@ptr mut x1:[u64],x2:u64)->u64 = "FillRect"
- fn draw(x0:u64,@ptr x1:[u16],x2:i32,@ptr mut x3:[u64],x4:u32)->u64 = "DrawTextW"
- fn focus(x0:u64,@ptr mut x1:[u64])->u64 = "DrawFocusRect"
- fn select(x0:u64,x1:u64)->u64 = "SelectObject"
  fn registry(x0:u64,@ptr x1:[u16],@ptr x2:[u16],x3:u32,x4:u64,@ptr mut x5:[u64],@ptr mut x6:[u64])->u64 = "RegGetValueW"
- fn dpi()->u64 = "SetProcessDPIAware"
  fn box(x0:u64,@ptr x1:[u16],@ptr x2:[u16],x3:u32)->u64 = "MessageBoxW"
  fn dwm(x0:u64,x1:u32,@ptr mut x2:[u64],x3:u32)->u64 = "DwmSetWindowAttribute"
- fn quit(x0:i32) = "PostQuitMessage"
  fn command()->u64 = "GetCommandLineW"
  fn argv(cmd:u64,@ptr mut count:[u32])->u64 = "CommandLineToArgvW"
  fn release(p:u64)->u64 = "LocalFree"
@@ -107,7 +85,7 @@ fn fromWide(p:u64)->str needs { Api } {
  utf(v)
 }
 
-fn run()->u8 needs { Api } {
+fn run()->u8 needs { Api, ui.WindowHost } {
  let count = Vec.filled<u32>(1,0)
  let args = Api.argv(Api.command(),mut count)
  if args == 0 { return 1 }
@@ -125,4 +103,4 @@ fn run()->u8 needs { Api } {
  window("")
 }
 
-pub fn main()->u8 { let stub = windowProc(0,0,0,0); let task = worker(0); provide { Api } { run() } }
+pub fn main()->u8 { let stub = dropProc(0,0,0,0,0,0); let task = worker(0); provide { Api, ui.WindowHost } { run() } }
