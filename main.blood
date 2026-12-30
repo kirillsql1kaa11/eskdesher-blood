@@ -54,8 +54,6 @@ extern service Api {
  fn release(p:u64)->u64 = "LocalFree"
  fn wlen(p:u64)->u64 = "wcslen"
  fn pointers(@ptr mut dst:[u64],src:u64,n:u64)->u64 = "memcpy"
- fn length(p:u64)->u64 = "strlen"
- fn copy(@ptr mut dst:[u8], src:u64, len:u64)->u64 = "memcpy"
  fn mem(@ptr mut dst:[u16], src:u64, len:u64)->u64 = "memmove"
  fn alloc(count:u64,size:u64)->u64 = "calloc"
  fn free(p:u64) = "free"
@@ -67,42 +65,10 @@ extern service Api {
  fn open(@ptr path:[u16],@ptr mode:[u16])->u64 = "_wfopen"
  fn close(f:u64)->i32 = "fclose"
  fn write(p:u64,size:u64,n:u64,f:u64)->u64 = "fwrite"
- fn reader(r:u64,f:u64,size:u64,flags:u32)->i32 = "mz_zip_reader_init_cfile"
- fn endRead(r:u64)->i32 = "mz_zip_reader_end"
- fn count(r:u64)->u32 = "mz_zip_reader_get_num_files"
- fn locate(r:u64,@ptr name:[u8],comment:u64,flags:u32)->i32 = "mz_zip_reader_locate_file"
- fn extract(r:u64,i:u32,@ptr mut buf:[u8],size:u64,flags:u32)->i32 = "mz_zip_reader_extract_to_mem"
- fn stat(r:u64,i:u32,@ptr mut buf:[u64])->i32 = "mz_zip_reader_file_stat"
- fn writer(w:u64,a:u64,b:u64)->i32 = "mz_zip_writer_init_heap"
- fn add(w:u64,@ptr name:[u8],data:u64,n:u64,level:u32)->i32 = "mz_zip_writer_add_mem"
- fn transfer(w:u64,r:u64,i:u32)->i32 = "mz_zip_writer_add_from_zip_reader"
- fn finish(w:u64,@ptr mut data:[u64],@ptr mut size:[u64])->i32 = "mz_zip_writer_finalize_heap_archive"
- fn endWrite(w:u64)->i32 = "mz_zip_writer_end"
- fn load(parent:u64,@ptr xml:[u8],callback:u64)->u64 = "mxmlLoadString"
- fn save(node:u64,callback:u64)->u64 = "mxmlSaveAllocString"
- fn wrap(n:i32) = "mxmlSetWrapMargin"
- fn first(node:u64)->u64 = "mxmlGetFirstChild"
- fn next(node:u64)->u64 = "mxmlGetNextSibling"
- fn prev(node:u64)->u64 = "mxmlGetPrevSibling"
- fn parent(node:u64)->u64 = "mxmlGetParent"
- fn name(node:u64)->u64 = "mxmlGetElement"
- fn text(node:u64)->u64 = "mxmlGetOpaque"
- fn newText(node:u64,@ptr s:[u8])->u64 = "mxmlNewOpaque"
- fn setText(node:u64,@ptr s:[u8])->i32 = "mxmlSetOpaque"
- fn attr(node:u64,@ptr key:[u8])->u64 = "mxmlElementGetAttr"
- fn set(node:u64,@ptr key:[u8],@ptr value:[u8]) = "mxmlElementSetAttr"
- fn unset(node:u64,@ptr key:[u8]) = "mxmlElementDeleteAttr"
- fn element(parent:u64,@ptr name:[u8])->u64 = "mxmlNewElement"
- fn place(parent:u64,after:i32,refnode:u64,node:u64) = "mxmlAdd"
- fn delete(node:u64) = "mxmlDelete"
-}
-
-fn string(p:u64)->str needs { Api } {
- if p == 0 { return "" }
- let n = Api.length(p)
- let buf = Vec.filled<u8>(n,0)
- if n > 0 { let ignored = Api.copy(mut buf,p,n) }
- std.text.from_utf8(buf) ?? ""
+ fn seek(f:u64,pos:i64,origin:i32)->i32 = "_fseeki64"
+ fn tell(f:u64)->i64 = "_ftelli64"
+ fn readBytes(@ptr mut dst:[u8],size:u64,n:u64,f:u64)->u64 = "fread"
+ fn storeBytes(dst:u64,@ptr src:[u8],n:u64)->u64 = "memcpy"
 }
 
 fn z(s:str)->Vec<u8> {

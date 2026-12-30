@@ -5,28 +5,28 @@ fn empty()->ResultFile {
  ResultFile { data:0,size:0,stats:Stats { paragraphs:0, figures:0,tables:0,headings:0,inserted:0 } }
 }
 
-fn transform(r:u64,w:u64,i:u32,part:str,opt:Options,mut stats:Stats)->bool needs { Api } {
- let info = Vec.filled<u64>(512,0)
- if Api.stat(r,i,mut info) == 0 { return false }
- let size = info[5]
- if size == 0 || size > 134217728 { return false }
- let xml = Vec.filled<u8>(size+1,0)
- if Api.extract(r,i,mut xml,size,0) == 0 { return false }
- let callback = symbol("mxml_opaque_cb")
- if callback == 0 { return false }
- let tree = Api.load(0,xml,callback)
- if tree == 0 { return false }
- defer Api.delete(tree)
+fn transform(mut doc:zip.Archive,part:str,opt:Options,mut stats:Stats)->bool needs { Api } fails { zip.Error } {
+ let opts = zip.Options { max_entry_bytes:134217728,max_inflate_bytes:134217728 }
+ let data = doc.bytes(part,opts)?
+ let tree = Tree {}
+ if !parse(data,mut tree) { return false }
  if part == "word/document.xml" {
-  let bodies = all(tree,"w:body")
-  if bodies.len() != 1 || tag(Api.parent(bodies[0])) != "w:document" { return false }
-  document(bodies[0],opt,mut stats)
- } else { styles(tree) }
- Api.wrap(0)
- let data = Api.save(tree,0)
- if data == 0 { return false }
- defer Api.free(data)
- Api.add(w,z(part),data,Api.length(data),6) != 0
+  let bodies = all(1,"w:body",tree)
+  if bodies.len() != 1 || tag(tree.nodes[bodies[0]].parent,tree) != "w:document" { return false }
+  document(bodies[0],opt,mut stats,mut tree)
+ } else { styles(1,mut tree) }
+ let out = std.bytes.Bytes.new()
+ emit(1,tree,mut out)
+ doc.put(part,out,.Deflated)?
+ true
+}
+fn processBytes(input:[u8],opt:Options,mut stats:Stats)->Vec<u8> needs { Api } fails { zip.Error } {
+ let archive = zip.Archive.from_bytes_with(input,zip.Options { max_entry_bytes:134217728,max_inflate_bytes:134217728 })?
+ if !transform(mut archive,"word/document.xml",opt,mut stats)? { return [] }
+ if archive.find("word/styles.xml") is .Some(_) {
+  if !transform(mut archive,"word/styles.xml",opt,mut stats)? { return [] }
+ }
+ zip.Archive.to_bytes(archive)
 }
 
 fn convert(path:str,opt:Options)->ResultFile needs { Api } {
@@ -34,30 +34,17 @@ fn convert(path:str,opt:Options)->ResultFile needs { Api } {
  let f = Api.open(wide(path),wide("rb"))
  if f == 0 { return empty() }
  defer { let x = Api.close(f) }
- let r = Api.alloc(1,4096)
- let w = Api.alloc(1,4096)
- defer Api.free(r)
- defer Api.free(w)
- if r == 0 || w == 0 || Api.reader(r,f,0,0) == 0 { return empty() }
- defer { let x = Api.endRead(r) }
- if Api.writer(w,0,0) == 0 { return empty() }
- defer { let x = Api.endWrite(w) }
- let doc = Api.locate(r,z("word/document.xml"),0,0)
- let stylesIndex = Api.locate(r,z("word/styles.xml"),0,0)
- if doc < 0 { return empty() }
- let i:u32 = 0
- while i < Api.count(r) {
-  if i.to_i32() == doc || i.to_i32() == stylesIndex {
-   let name = if i.to_i32() == doc { "word/document.xml" } else { "word/styles.xml" }
-   if !transform(r,w,i,name,opt,mut result.stats) { return empty() }
-  } else if Api.transfer(w,r,i) == 0 { return empty() }
-  i += 1
- }
- let data = Vec.filled<u64>(1,0)
- let size = Vec.filled<u64>(1,0)
- if Api.finish(w,mut data,mut size) == 0 { return empty() }
- result.data = data[0]
- result.size = size[0]
+ if Api.seek(f,0,2) != 0 { return empty() }
+ let n = Api.tell(f)
+ if n <= 0 || n > 268435456 || Api.seek(f,0,0) != 0 { return empty() }
+ let data = Vec.filled<u8>(n.to_u64(),0)
+ if Api.readBytes(mut data,1,n.to_u64(),f) != n.to_u64() { return empty() }
+ let wire = processBytes(data,opt,mut result.stats) ?? []
+ if wire.is_empty() { return empty() }
+ result.size = wire.len()
+ result.data = Api.alloc(wire.len(),1)
+ if result.data == 0 { return empty() }
+ let copied = Api.storeBytes(result.data,wire,wire.len())
  result
 }
 

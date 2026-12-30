@@ -3,17 +3,17 @@ namespace esk
 struct Options { margins:bool, figures:bool, tables:bool, headings:bool }
 struct Stats { paragraphs:u64, figures:u64, tables:u64, headings:u64, inserted:u64 }
 
-fn plain(p:u64)->str needs { Api } {
+fn plain(p:u64,tree:Tree)->str needs { Api } {
  let s = ""
- for t in all(p,"w:t") { s.push(string(Api.text(t))) }
+ for t in all(p,"w:t",tree) { s.push(content(t,tree)) }
  s.trim()
 }
 
-fn style(p:u64)->str needs { Api } { lower(attr(find(find(p,"w:pPr"),"w:pStyle"),"val")) }
+fn style(p:u64,tree:Tree)->str needs { Api } { lower(attr(find(find(p,"w:pPr",tree),"w:pStyle",tree),"val",tree)) }
 
-fn image(p:u64)->bool needs { Api } {
+fn image(p:u64,tree:Tree)->bool needs { Api } {
  for k in ["w:drawing","w:pict","w:object","v:imagedata","a:blip"] {
-  if tag(p) == k || !all(p,k).is_empty() { return true }
+  if tag(p,tree) == k || !all(p,k,tree).is_empty() { return true }
  }
  false
 }
@@ -58,9 +58,9 @@ fn clean(s:str)->str {
  value
 }
 
-fn label(p:u64,table:bool)->str needs { Api } {
- if tag(p) != "w:p" || image(p) { return "#" }
- let s = plain(p)
+fn label(p:u64,table:bool,tree:Tree)->str needs { Api } {
+ if tag(p,tree) != "w:p" || image(p,tree) { return "#" }
+ let s = plain(p,tree)
  if s == "" { return "#" }
  let l = lower(s)
  let prefixes = if table { ["таблица","табл.","табл","table","tab.","tab"] } else { ["рисунок","рис.","рис","figure","fig.","fig"] }
@@ -78,7 +78,7 @@ fn label(p:u64,table:bool)->str needs { Api } {
    break
   }
  }
- let id = style(p)
+ let id = style(p,tree)
  if id.contains("caption") || id.contains("подпис") || id.contains("названиеобъекта") {
   if table && (l.starts_with("рис") || l.starts_with("fig")) { return "#" }
   if !table && (l.starts_with("табл") || l.starts_with("table")) { return "#" }
@@ -87,167 +87,161 @@ fn label(p:u64,table:bool)->str needs { Api } {
  "#"
 }
 
-fn writeText(p:u64,s:str) needs { Api } {
- let nodes = all(p,"w:t")
+fn writeText(p:u64,s:str,mut tree:Tree) needs { Api } {
+ let nodes = all(p,"w:t",tree)
  if nodes.is_empty() {
-  let t = Api.element(Api.element(p,z("w:r")),z("w:t"))
-  let x = Api.newText(t,z(s))
+  let t = element(element(p,"w:r",mut tree),"w:t",mut tree)
+  replaceText(t,s,mut tree)
  } else {
   let first = true
   for t in nodes {
    let value = if first { s.clone() } else { "" }
-   if Api.first(t) == 0 { let x = Api.newText(t,z(value)) }
-   else { let x = Api.setText(t,z(value)) }
+   replaceText(t,value,mut tree)
    first = false
   }
  }
 }
 
-fn caption(p:u64,table:bool,index:u64,body:str,mut stats:Stats) needs { Api } {
+fn caption(p:u64,table:bool,index:u64,body:str,mut stats:Stats,mut tree:Tree) needs { Api } {
  let prefix = if table { "Таблица" } else { "Рисунок" }
  let title = body.clone()
  if title == "" {
   stats.inserted += 1
   title = if table { "Название таблицы" } else { "Подпись рисунка" }
  }
- writeText(p,"$prefix $index - $title")
- format(p,if table { "left" } else { "center" },false,false,table)
+ writeText(p,"$prefix $index - $title",mut tree)
+ format(p,if table { "left" } else { "center" },false,false,table,mut tree)
 }
 
-fn insert(p:u64,after:i32)->u64 needs { Api } {
- let e = Api.element(0,z("w:p"))
- Api.place(Api.parent(p),after,p,e)
+fn insert(p:u64,after:i32,mut tree:Tree)->u64 needs { Api } {
+ let e = element(0,"w:p",mut tree)
+ place(tree.nodes[p].parent,after,p,e,mut tree)
  e
 }
 
-fn blank(p:u64)->bool needs { Api } {
- tag(p) == "w:p" && plain(p) == "" && !image(p) && find(find(p,"w:pPr"),"w:sectPr") == 0 && all(p,"w:br").is_empty() && all(p,"w:bookmarkStart").is_empty() && all(p,"w:fldChar").is_empty()
+fn blank(p:u64,tree:Tree)->bool needs { Api } {
+ tag(p,tree) == "w:p" && plain(p,tree) == "" && !image(p,tree) && find(find(p,"w:pPr",tree),"w:sectPr",tree) == 0 && all(p,"w:br",tree).is_empty() && all(p,"w:bookmarkStart",tree).is_empty() && all(p,"w:fldChar",tree).is_empty()
 }
 
-fn adjacent(p:u64,forward:bool)->u64 needs { Api } {
- let a = if forward { Api.next(p) } else { Api.prev(p) }
- while a != 0 && tag(a) == "" { a = if forward { Api.next(a) } else { Api.prev(a) } }
+fn adjacent(p:u64,forward:bool,tree:Tree)->u64 needs { Api } {
+ let a = if forward { tree.nodes[p].next } else { tree.nodes[p].prev }
+ while a != 0 && tag(a,tree) == "" { a = if forward { tree.nodes[a].next } else { tree.nodes[a].prev } }
  a
 }
 
-fn borderless(tbl:u64)->bool needs { Api } {
- let b = find(find(tbl,"w:tblPr"),"w:tblBorders")
+fn borderless(tbl:u64,tree:Tree)->bool needs { Api } {
+ let b = find(find(tbl,"w:tblPr",tree),"w:tblBorders",tree)
  for side in ["top","left","bottom","right"] {
-  let value = attr(find(b,"w:$side"),"val")
+  let value = attr(find(b,"w:$side",tree),"val",tree)
   if value != "none" && value != "nil" { return false }
  }
  true
 }
 
-fn splitMixed(body:u64) needs { Api } {
- let p = Api.first(body)
+fn splitMixed(body:u64,mut tree:Tree) needs { Api } {
+ let p = tree.nodes[body].first
  while p != 0 {
-  let next = Api.next(p)
-  if tag(p) == "w:p" && image(p) && plain(p) != "" {
-   let pr = find(p,"w:pPr")
-   let section = find(pr,"w:sectPr")
-   if section != 0 { Api.place(p,1,0,section) }
+  let next = tree.nodes[p].next
+  if tag(p,tree) == "w:p" && image(p,tree) && plain(p,tree) != "" {
+   let pr = find(p,"w:pPr",tree)
+   let section = find(pr,"w:sectPr",tree)
+   if section != 0 { place(p,1,0,section,mut tree) }
    let part:u64 = 0
    let last:u64 = 0
-   let c = Api.first(p)
+   let c = tree.nodes[p].first
    while c != 0 {
-    let following = Api.next(c)
-    if c != section && tag(c) != "w:pPr" && tag(c) != "" {
-     let pic = image(c)
+    let following = tree.nodes[c].next
+    if c != section && tag(c,tree) != "w:pPr" && tag(c,tree) != "" {
+     let pic = image(c,tree)
      if part == 0 || pic {
-      part = insert(p,0)
+      part = insert(p,0,mut tree)
       if !pic && pr != 0 {
-       let data = Api.save(pr,0)
-       if data != 0 {
-        let clone = Api.load(0,z(string(data)),symbol("mxml_opaque_cb"))
-        Api.free(data)
-        if clone != 0 { Api.place(part,0,0,clone) }
-       }
+       duplicate(pr,part,mut tree)
       }
      }
-     Api.place(part,1,0,c)
+     place(part,1,0,c,mut tree)
      last = part
      if pic { part = 0 }
     }
     c = following
    }
    if last != 0 {
-    if section != 0 { Api.place(ensure(last,"w:pPr"),1,0,section) }
-    Api.delete(p)
+    if section != 0 { place(ensure(last,"w:pPr",mut tree),1,0,section,mut tree) }
+    detach(p,mut tree)
    }
   }
   p = next
  }
 }
 
-fn document(body:u64,opt:Options,mut stats:Stats) needs { Api } {
- sections(body,opt.margins)
- if opt.figures { splitMixed(body) }
- let p = Api.first(body)
+fn document(body:u64,opt:Options,mut stats:Stats,mut tree:Tree) needs { Api } {
+ sections(body,opt.margins,mut tree)
+ if opt.figures { splitMixed(body,mut tree) }
+ let p = tree.nodes[body].first
  let figures:u64 = 0
  let tables:u64 = 0
  while p != 0 {
-  let next = Api.next(p)
-  if tag(p) == "w:tbl" {
+  let next = tree.nodes[p].next
+  if tag(p,tree) == "w:tbl" {
    stats.tables += 1
    if opt.tables {
-    let prev = adjacent(p,false)
-    while blank(prev) { prev = adjacent(prev,false) }
-    let text = label(prev,true)
-    if text != "#" || !borderless(p) {
+    let prev = adjacent(p,false,tree)
+    while blank(prev,tree) { prev = adjacent(prev,false,tree) }
+    let text = label(prev,true,tree)
+    if text != "#" || !borderless(p,tree) {
      tables += 1
-     if text == "#" { caption(insert(p,0),true,tables,"",mut stats) }
+     if text == "#" { caption(insert(p,0,mut tree),true,tables,"",mut stats,mut tree) }
      else {
-      while blank(adjacent(p,false)) { Api.delete(adjacent(p,false)) }
-      caption(prev,true,tables,text,mut stats)
+      while blank(adjacent(p,false,tree),tree) { detach(adjacent(p,false,tree),mut tree) }
+      caption(prev,true,tables,text,mut stats,mut tree)
      }
     }
    }
-   for cell in all(p,"w:p") { format(cell,"",false,false,false) }
-  } else if tag(p) == "w:p" {
+   for cell in all(p,"w:p",tree) { format(cell,"",false,false,false,mut tree) }
+  } else if tag(p,tree) == "w:p" {
    stats.paragraphs += 1
-   if opt.figures && image(p) {
+   if opt.figures && image(p,tree) {
     stats.figures += 1
     figures += 1
-    format(p,"center",false,false,false)
-    let candidate = adjacent(p,true)
-    while blank(candidate) { candidate = adjacent(candidate,true) }
-    let text = label(candidate,false)
+    format(p,"center",false,false,false,mut tree)
+    let candidate = adjacent(p,true,tree)
+    while blank(candidate,tree) { candidate = adjacent(candidate,true,tree) }
+    let text = label(candidate,false,tree)
     let cap = candidate
-    if text == "#" { cap = insert(p,1); text = "" }
-    else { while blank(adjacent(p,true)) { Api.delete(adjacent(p,true)) } }
-    format(insert(p,1),"",false,false,false)
-    caption(cap,false,figures,text,mut stats)
-    let space = adjacent(cap,true)
-    while blank(space) {
-     let following = adjacent(space,true)
-     Api.delete(space)
+    if text == "#" { cap = insert(p,1,mut tree); text = "" }
+    else { while blank(adjacent(p,true,tree),tree) { detach(adjacent(p,true,tree),mut tree) } }
+    format(insert(p,1,mut tree),"",false,false,false,mut tree)
+    caption(cap,false,figures,text,mut stats,mut tree)
+    let space = adjacent(cap,true,tree)
+    while blank(space,tree) {
+     let following = adjacent(space,true,tree)
+     detach(space,mut tree)
      space = following
     }
-    if space != 0 && tag(space) != "w:sectPr" { format(insert(cap,1),"",false,false,false) }
+    if space != 0 && tag(space,tree) != "w:sectPr" { format(insert(cap,1,mut tree),"",false,false,false,mut tree) }
     next = space
    } else {
-    let text = plain(p)
-    let title = if opt.figures { label(p,false) } else { "#" }
-    let h = if opt.headings { heading(text,style(p)) } else { 0 }
+    let text = plain(p,tree)
+    let title = if opt.figures { label(p,false,tree) } else { "#" }
+    let h = if opt.headings { heading(text,style(p,tree)) } else { 0 }
     if title != "#" {
      figures += 1
-     caption(p,false,figures,title,mut stats)
+     caption(p,false,figures,title,mut stats,mut tree)
     } else if h != 0 {
      stats.headings += 1
      if text.ends_with(".") && !text.ends_with("..") {
       let last:u64 = 0
-      for t in all(p,"w:t") { if string(Api.text(t)).trim() != "" { last = t } }
+      for t in all(p,"w:t",tree) { if content(t,tree).trim() != "" { last = t } }
       if last != 0 {
-       let value = string(Api.text(last))
+       let value = content(last,tree)
        let i = value.len()
        while i > 0 && value.byte(i-1) != 46 { i -= 1 }
-       if i > 0 { let x = Api.setText(last,z(value[0..i-1])) }
+       if i > 0 { replaceText(last,value[0..i-1].clone(),mut tree) }
       }
      }
-     format(p,if h == 2 { "center" } else { "left" },h == 1,true,true)
-    } else if text == "" { format(p,"",false,false,false) }
-    else { format(p,"both",true,false,false) }
+     format(p,if h == 2 { "center" } else { "left" },h == 1,true,true,mut tree)
+    } else if text == "" { format(p,"",false,false,false,mut tree) }
+    else { format(p,"both",true,false,false,mut tree) }
    }
   }
   p = next

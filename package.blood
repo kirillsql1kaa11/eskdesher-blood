@@ -2,5 +2,9 @@ Package {
  name: "esk"
  version: "0.1.0"
  entry: "esk.main"
+ deps: [
+  Dep { name:"zip", source:.Blood }
+  Dep { name:"xml", source:.Blood }
+ ]
  ffi: Ffi { symbols: ["*"] }
 }

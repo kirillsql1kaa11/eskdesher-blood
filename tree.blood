@@ -1,0 +1,160 @@
+namespace esk
+
+struct Attribute { key:str, value:str }
+struct Node {
+ name:str = "", text:str = "", raw:bool = false
+ attrs:Vec<Attribute> = []
+ parent:u64 = 0, first:u64 = 0, last:u64 = 0, prev:u64 = 0, next:u64 = 0
+}
+struct Tree { nodes:Vec<Node> = [] }
+
+fn detach(id:u64,mut t:Tree) {
+ let p = t.nodes[id].parent
+ if p == 0 { return }
+ let a = t.nodes[id].prev
+ let b = t.nodes[id].next
+ if a == 0 { t.nodes[p].first = b } else { t.nodes[a].next = b }
+ if b == 0 { t.nodes[p].last = a } else { t.nodes[b].prev = a }
+ t.nodes[id].parent = 0
+}
+fn place(p:u64,after:i32,refnode:u64,id:u64,mut t:Tree) {
+ detach(id,mut t)
+ let first = t.nodes[p].first
+ let last = t.nodes[p].last
+ let a = if after == 1 { if refnode == 0 { last } else { refnode } } else { t.nodes[refnode].prev }
+ let b = if after == 0 { if refnode == 0 { first } else { refnode } } else { t.nodes[refnode].next }
+ t.nodes[id].parent = p
+ t.nodes[id].prev = a
+ t.nodes[id].next = b
+ if a == 0 { t.nodes[p].first = id } else { t.nodes[a].next = id }
+ if b == 0 { t.nodes[p].last = id } else { t.nodes[b].prev = id }
+}
+fn element(p:u64,name:str,mut t:Tree)->u64 {
+ let id = t.nodes.len()
+ t.nodes.push(Node { name:name.clone() })
+ if p != 0 { place(p,1,0,id,mut t) }
+ id
+}
+fn duplicate(src:u64,parent:u64,mut t:Tree) {
+ let id = element(parent,t.nodes[src].name.clone(),mut t)
+ let attrs = t.nodes[src].attrs.clone()
+ let text = t.nodes[src].text.clone()
+ let raw = t.nodes[src].raw
+ t.nodes[id].attrs = move attrs
+ t.nodes[id].text = move text
+ t.nodes[id].raw = raw
+ let child = t.nodes[src].first
+ while child != 0 { duplicate(child,id,mut t); child = t.nodes[child].next }
+}
+fn tag(id:u64,t:Tree)->str { t.nodes[id].name.clone() }
+fn attr(id:u64,k:str,t:Tree)->str {
+ for a in t.nodes[id].attrs { if a.key == "w:$k" { return a.value.clone() } }
+ ""
+}
+fn set(id:u64,k:str,v:str,mut t:Tree) {
+ let key = "w:$k"
+ for i in 0..t.nodes[id].attrs.len() {
+  if t.nodes[id].attrs[i].key == key { t.nodes[id].attrs[i].value = v.clone(); return }
+ }
+ t.nodes[id].attrs.push(Attribute { key, value:v.clone() })
+}
+fn unset(id:u64,k:str,mut t:Tree) {
+ for i in 0..t.nodes[id].attrs.len() {
+  if t.nodes[id].attrs[i].key == k { t.nodes[id].attrs[i].key = ""; return }
+ }
+}
+fn content(id:u64,t:Tree)->str {
+ let s = ""
+ let c = t.nodes[id].first
+ while c != 0 {
+  if !t.nodes[c].raw { s.push(t.nodes[c].text) }
+  c = t.nodes[c].next
+ }
+ s
+}
+fn replaceText(id:u64,value:str,mut t:Tree) {
+ while t.nodes[id].first != 0 { detach(t.nodes[id].first,mut t) }
+ let x = element(id,"",mut t)
+ t.nodes[x].text = value.clone()
+}
+fn parse(buf:[u8],mut t:Tree)->bool {
+ t.nodes.push(Node {})
+ t.nodes.push(Node {})
+ let p:u64 = 1
+ let depth:u64 = 0
+ let roots:u64 = 0
+ let scan = xml.Scanner.new()
+ scan.push(buf)
+ scan.finish()
+ loop {
+  let step = scan.next() ?? .NeedMore
+  match step {
+   .Eof => break,
+   .NeedMore => return false,
+   .Token { token } => {
+    let name = std.text.from_utf8_slice(token.qualified(buf)) ?? ""
+    match token.kind {
+     .StartTag | .EmptyTag => {
+      if p == 1 { roots += 1 }
+      let id = element(p,name,mut t)
+      let attrs = token.attrs(buf)
+      loop {
+       match attrs.next(buf) {
+        .Some(a) => {
+         let key = std.text.from_utf8_slice(a.qualified(buf)) ?? ""
+         t.nodes[id].attrs.push(Attribute { key, value:a.value(buf) })
+        },
+        .None => break,
+       }
+      }
+      if token.kind is .StartTag { p = id; depth += 1; if depth > 256 { return false } }
+     },
+     .EndTag => {
+      if p == 1 || name != tag(p,t) { return false }
+      p = t.nodes[p].parent
+      depth -= 1
+     },
+     .Text | .Cdata => {
+      let s = if token.kind is .Text { xml.decode(token.content(buf)) } else { std.text.from_utf8_slice(token.content(buf)) ?? "" }
+      if p != 1 {
+       let id = element(p,"",mut t)
+       t.nodes[id].text = move s
+      } else if s.trim() != "" { return false }
+     },
+     .Declaration => return false,
+     .Pi | .Comment => {
+      let id = element(p,"",mut t)
+      t.nodes[id].raw = true
+      t.nodes[id].text = std.text.from_utf8_slice(buf[token.start..token.end]) ?? ""
+     },
+    }
+   },
+  }
+ }
+ roots == 1 && p == 1
+}
+
+fn emit(id:u64,t:Tree,mut out:std.bytes.Bytes) {
+ let node = t.nodes[id]
+ if node.name == "" && id != 1 {
+  if node.raw { out.push_str(node.text) } else { xml.escape_text(mut out,node.text) }
+  return
+ }
+ if id != 1 {
+  out.push_str("<")
+  out.push_str(node.name)
+  for a in node.attrs {
+   if a.key == "" { continue }
+   out.push_str(" ")
+   out.push_str(a.key)
+   out.push_str("=\"")
+   xml.escape_attr(mut out,a.value)
+   out.push_str("\"")
+  }
+  if node.first == 0 { out.push_str("/>"); return }
+  out.push_str(">")
+ }
+ let child = node.first
+ while child != 0 { emit(child,t,mut out); child = t.nodes[child].next }
+ if id != 1 { out.push_str("</"); out.push_str(node.name); out.push_str(">") }
+}

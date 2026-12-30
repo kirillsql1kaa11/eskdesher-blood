@@ -1,30 +1,26 @@
 namespace esk
 
-fn tag(n:u64)->str needs { Api } { string(Api.name(n)) }
-fn attr(n:u64,k:str)->str needs { Api } { string(Api.attr(n,z("w:$k"))) }
-fn set(n:u64,k:str,v:str) needs { Api } { Api.set(n,z("w:$k"),z(v)) }
-
-fn find(n:u64,key:str)->u64 needs { Api } {
- let p = Api.first(n)
+fn find(n:u64,key:str,tree:Tree)->u64 needs { Api } {
+ let p = tree.nodes[n].first
  while p != 0 {
-  if tag(p) == key { return p }
-  p = Api.next(p)
+  if tag(p,tree) == key { return p }
+  p = tree.nodes[p].next
  }
  0
 }
 
-fn collect(n:u64,key:str,mut items:Vec<u64>) needs { Api } {
- let p = Api.first(n)
+fn collect(n:u64,key:str,mut items:Vec<u64>,tree:Tree) needs { Api } {
+ let p = tree.nodes[n].first
  while p != 0 {
-  if tag(p) == key { items.push(p) }
-  else { collect(p,key,mut items) }
-  p = Api.next(p)
+  if tag(p,tree) == key { items.push(p) }
+  else { collect(p,key,mut items,tree) }
+  p = tree.nodes[p].next
  }
 }
 
-fn all(n:u64,key:str)->Vec<u64> needs { Api } {
+fn all(n:u64,key:str,tree:Tree)->Vec<u64> needs { Api } {
  let items = Vec.new<u64>()
- collect(n,key,mut items)
+ collect(n,key,mut items,tree)
  items
 }
 
@@ -33,89 +29,89 @@ fn rank(key:str)->u64 {
  order.find(" $key ") ?? 9999
 }
 
-fn ensure(n:u64,key:str)->u64 needs { Api } {
- let old = find(n,key)
+fn ensure(n:u64,key:str,mut tree:Tree)->u64 needs { Api } {
+ let old = find(n,key,tree)
  if old != 0 { return old }
- let e = Api.element(0,z(key))
- let p = Api.first(n)
+ let e = element(0,key,mut tree)
+ let p = tree.nodes[n].first
  let r = rank(key)
- let container = tag(n)
+ let container = tag(n,tree)
  if key == "w:rPr" && container == "w:pPr" { r = rank("w:sectPr") }
  if container == "w:style" || container == "w:docDefaults" { r = 10000 }
  while p != 0 {
-  let k = tag(p)
+  let k = tag(p,tree)
   let t = rank(k)
   if k == "w:rPr" && container == "w:pPr" { t = rank("w:sectPr") }
   if k == "w:spacing" && container == "w:rPr" { t = rank("w:spacingFont") }
-  if t > r && k != "" { Api.place(n,0,p,e); return e }
-  p = Api.next(p)
+  if t > r && k != "" { place(n,0,p,e,mut tree); return e }
+  p = tree.nodes[p].next
  }
- Api.place(n,1,0,e)
+ place(n,1,0,e,mut tree)
  e
 }
 
-fn font(r:u64,bold:bool) needs { Api } {
- let f = ensure(r,"w:rFonts")
- for k in ["asciiTheme","hAnsiTheme","eastAsiaTheme","cstheme","csTheme"] { Api.unset(f,z("w:$k")) }
- for k in ["ascii","hAnsi","eastAsia","cs"] { set(f,k,"Times New Roman") }
- let c = ensure(r,"w:color")
- for k in ["themeColor","themeTint","themeShade"] { Api.unset(c,z("w:$k")) }
- set(c,"val","000000")
- for k in ["w:sz","w:szCs"] { set(ensure(r,k),"val","28") }
- if bold { for k in ["w:b","w:bCs"] { set(ensure(r,k),"val","1") } }
+fn font(r:u64,bold:bool,mut tree:Tree) needs { Api } {
+ let f = ensure(r,"w:rFonts",mut tree)
+ for k in ["asciiTheme","hAnsiTheme","eastAsiaTheme","cstheme","csTheme"] { unset(f,"w:$k",mut tree) }
+ for k in ["ascii","hAnsi","eastAsia","cs"] { set(f,k,"Times New Roman",mut tree) }
+ let c = ensure(r,"w:color",mut tree)
+ for k in ["themeColor","themeTint","themeShade"] { unset(c,"w:$k",mut tree) }
+ set(c,"val","000000",mut tree)
+ for k in ["w:sz","w:szCs"] { set(ensure(r,k,mut tree),"val","28",mut tree) }
+ if bold { for k in ["w:b","w:bCs"] { set(ensure(r,k,mut tree),"val","1",mut tree) } }
 }
 
-fn spacing(pr:u64) needs { Api } {
- let s = ensure(pr,"w:spacing")
- for k in ["beforeLines","afterLines","beforeAutospacing","afterAutospacing"] { Api.unset(s,z("w:$k")) }
- set(s,"before","0")
- set(s,"after","0")
- set(s,"line","240")
- set(s,"lineRule","auto")
+fn spacing(pr:u64,mut tree:Tree) needs { Api } {
+ let s = ensure(pr,"w:spacing",mut tree)
+ for k in ["beforeLines","afterLines","beforeAutospacing","afterAutospacing"] { unset(s,"w:$k",mut tree) }
+ set(s,"before","0",mut tree)
+ set(s,"after","0",mut tree)
+ set(s,"line","240",mut tree)
+ set(s,"lineRule","auto",mut tree)
 }
 
-fn paragraph(pr:u64,alignment:str,indent:bool,keep:bool) needs { Api } {
- spacing(pr)
- let i = ensure(pr,"w:ind")
- for k in ["hanging","hangingChars","firstLineChars","leftChars","rightChars"] { Api.unset(i,z("w:$k")) }
- set(i,"left","0")
- set(i,"right","0")
- set(i,"firstLine",if indent { "850" } else { "0" })
- if alignment != "" { set(ensure(pr,"w:jc"),"val",alignment) }
- if keep { set(ensure(pr,"w:keepNext"),"val","1") }
+fn paragraph(pr:u64,alignment:str,indent:bool,keep:bool,mut tree:Tree) needs { Api } {
+ spacing(pr,mut tree)
+ let i = ensure(pr,"w:ind",mut tree)
+ for k in ["hanging","hangingChars","firstLineChars","leftChars","rightChars"] { unset(i,"w:$k",mut tree) }
+ set(i,"left","0",mut tree)
+ set(i,"right","0",mut tree)
+ set(i,"firstLine",if indent { "850" } else { "0" },mut tree)
+ if alignment != "" { set(ensure(pr,"w:jc",mut tree),"val",alignment,mut tree) }
+ if keep { set(ensure(pr,"w:keepNext",mut tree),"val","1",mut tree) }
 }
 
-fn format(p:u64,alignment:str,indent:bool,bold:bool,keep:bool) needs { Api } {
- let pr = ensure(p,"w:pPr")
- paragraph(pr,alignment,indent,keep)
- font(ensure(pr,"w:rPr"),bold)
- for r in all(p,"w:r") { font(ensure(r,"w:rPr"),bold) }
+fn format(p:u64,alignment:str,indent:bool,bold:bool,keep:bool,mut tree:Tree) needs { Api } {
+ let pr = ensure(p,"w:pPr",mut tree)
+ paragraph(pr,alignment,indent,keep,mut tree)
+ font(ensure(pr,"w:rPr",mut tree),bold,mut tree)
+ for r in all(p,"w:r",tree) { font(ensure(r,"w:rPr",mut tree),bold,mut tree) }
 }
 
-fn sections(doc:u64,margins:bool) needs { Api } {
+fn sections(doc:u64,margins:bool,mut tree:Tree) needs { Api } {
  if !margins { return }
- for sec in all(doc,"w:sectPr") {
-  let size = ensure(sec,"w:pgSz")
-  let landscape = attr(size,"orient") == "landscape"
-  set(size,"w",if landscape { "16838" } else { "11906" })
-  set(size,"h",if landscape { "11906" } else { "16838" })
-  let m = ensure(sec,"w:pgMar")
-  for k in ["left","top","bottom"] { set(m,k,"1134") }
-  set(m,"right","850")
-  for k in ["header","footer"] { if attr(m,k) == "" { set(m,k,"708") } }
-  if attr(m,"gutter") == "" { set(m,"gutter","0") }
+ for sec in all(doc,"w:sectPr",tree) {
+  let size = ensure(sec,"w:pgSz",mut tree)
+  let landscape = attr(size,"orient",tree) == "landscape"
+  set(size,"w",if landscape { "16838" } else { "11906" },mut tree)
+  set(size,"h",if landscape { "11906" } else { "16838" },mut tree)
+  let m = ensure(sec,"w:pgMar",mut tree)
+  for k in ["left","top","bottom"] { set(m,k,"1134",mut tree) }
+  set(m,"right","850",mut tree)
+  for k in ["header","footer"] { if attr(m,k,tree) == "" { set(m,k,"708",mut tree) } }
+  if attr(m,"gutter",tree) == "" { set(m,"gutter","0",mut tree) }
  }
 }
 
-fn styles(doc:u64) needs { Api } {
- for d in all(doc,"w:docDefaults") {
-  font(ensure(ensure(d,"w:rPrDefault"),"w:rPr"),false)
-  spacing(ensure(ensure(d,"w:pPrDefault"),"w:pPr"))
+fn styles(doc:u64,mut tree:Tree) needs { Api } {
+ for d in all(doc,"w:docDefaults",tree) {
+  font(ensure(ensure(d,"w:rPrDefault",mut tree),"w:rPr",mut tree),false,mut tree)
+  spacing(ensure(ensure(d,"w:pPrDefault",mut tree),"w:pPr",mut tree),mut tree)
  }
- for s in all(doc,"w:style") {
-  if attr(s,"type") == "paragraph" && (attr(s,"styleId") == "Normal" || attr(s,"default") == "1") {
-   paragraph(ensure(s,"w:pPr"),"both",true,false)
-   font(ensure(s,"w:rPr"),false)
+ for s in all(doc,"w:style",tree) {
+  if attr(s,"type",tree) == "paragraph" && (attr(s,"styleId",tree) == "Normal" || attr(s,"default",tree) == "1") {
+   paragraph(ensure(s,"w:pPr",mut tree),"both",true,false,mut tree)
+   font(ensure(s,"w:rPr",mut tree),false,mut tree)
   }
  }
 }
